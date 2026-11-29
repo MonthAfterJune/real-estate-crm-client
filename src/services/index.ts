@@ -1,6 +1,7 @@
 ﻿export { ApiError } from './http/apiClient'
 export type { RequestOptions } from './http/apiClient'
 export * from './activities'
+export * from './documents'
 export * from './contacts'
 export * from './notes'
 export * from './opportunities'

@@ -1,5 +1,5 @@
 export type RequestOptions = { signal?: AbortSignal }
-type ApiRequestOptions = RequestOptions & { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown }
+type ApiRequestOptions = RequestOptions & { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown; responseType?: 'blob' }
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -43,13 +43,14 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   const route = path.replace(/^\/+/, '')
   const method = options.method ?? 'GET'
   const unsafe = method !== 'GET'
+  const multipart = options.body instanceof FormData
   for (let attempt = 0; attempt < 2; attempt++) {
     const token = unsafe ? await csrfToken() : undefined
     const response = await fetch(`${apiBaseUrl}/${route}`, {
       method, credentials: 'include', signal: options.signal,
-      headers: { Accept: 'application/json', ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      headers: { Accept: options.responseType === 'blob' ? '*/*' : 'application/json', ...(options.body !== undefined && !multipart ? { 'Content-Type': 'application/json' } : {}),
         ...(token ? { 'X-CSRF-TOKEN': token } : {}) },
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      body: multipart ? options.body as FormData : options.body !== undefined ? JSON.stringify(options.body) : undefined,
     })
     if (!response.ok) {
       const error = await readError(response)
@@ -62,6 +63,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
       throw error
     }
     if (response.status === 204) return undefined as T
+    if (options.responseType === 'blob') return await response.blob() as T
     return response.json() as Promise<T>
   }
   throw new Error('Unable to complete the request.')
