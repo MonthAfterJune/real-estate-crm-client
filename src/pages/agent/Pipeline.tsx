@@ -10,6 +10,7 @@ import type { AssignedAgent } from '../../services/users/assignedAgentsService'
 import { isStaffManager } from '../../routes/roles'
 import { workflowError } from './workflowHelpers'
 import ActivityWorkspace from './ActivityWorkspace'
+import NotesDocuments from './NotesDocuments'
 
 const field = 'w-full rounded-sm border border-line bg-surface px-3 py-2.5 text-[13px] text-ink focus-visible:outline-2 focus-visible:outline-secondary'
 const label = 'flex min-w-0 flex-col gap-1.5 text-[13px] text-ink-soft'
@@ -39,7 +40,7 @@ export default function AgentPipeline() {
   const [properties, setProperties] = useState<PropertyResponse[]>([])
   const [agents, setAgents] = useState<AssignedAgent[]>([])
   const [, setActivities] = useState<ActivityResponse[]>([])
-  const [notes, setNotes] = useState<NoteResponse[]>([])
+  const [, setNotes] = useState<NoteResponse[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [retry, setRetry] = useState(0)
@@ -190,16 +191,6 @@ export default function AgentPipeline() {
     })
   }
 
-  function addNote(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!selected || !user) return
-    const form = event.currentTarget, body = String(new FormData(form).get('body')).trim()
-    void mutate(async () => {
-      const row = await notesService.create({ authorId: user.id, entityType: 'Opportunity', entityId: selected.id, body })
-      setNotes(current => [row, ...current]); form.reset()
-    })
-  }
-
   return <div className="text-left">
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4"><div><h1 className="font-display text-[26px]">Pipeline</h1><p className="mt-1 text-[13px] text-ink-soft">Open an Inquiry after capturing and qualifying a buyer.</p></div>
       <button type="button" disabled={loading || !!loadError || saving || !buyers.length || !properties.some(property => ['Available', 'Reserved'].includes(property.status)) || !inquiry || !agents.length} onClick={() => { setCreating(value => !value); setError('') }} className={`${button} border-secondary bg-secondary text-on-secondary`}>New opportunity</button></div>
@@ -249,7 +240,7 @@ export default function AgentPipeline() {
           </div>}
           {selected.status === 'Open' && <div className="mb-5">{editingOffer === selected.id ? <form key={`offer-${selected.id}`} onSubmit={saveOffer} className="space-y-3"><label className={label}>Offer amount (₱)<input name="offerAmount" type="number" min="0.01" max="9999999999999999" step="0.01" required={(stages.find(stage => stage.id === selected.stageId)?.sortOrder ?? 1) >= 3} defaultValue={selected.offerAmount ?? ''} disabled={saving} className={field} /></label><div className="flex flex-wrap gap-2"><button disabled={saving} className={`${button} border-secondary bg-secondary text-on-secondary`}>Save offer</button><button type="button" disabled={saving} onClick={() => setEditingOffer(null)} className={`${button} border-line`}>Cancel offer edit</button></div></form> : <button type="button" disabled={saving} onClick={() => setEditingOffer(selected.id)} className={`${button} border-line text-secondary`}>Edit offer</button>}</div>}
           <ActivityWorkspace key={String(selected.id) + '-' + selected.status + '-' + selected.stageId} target={{ contactId: selected.buyerContactId, opportunityId: selected.id, propertyId: selected.propertyId }} submitLabel="Log activity" onChanged={refreshWorkflow} />
-        </div><div><h2 className="mb-3 text-[14px] font-semibold">Notes</h2><ul className="mb-4 space-y-3 text-[13px]">{notes.filter(note => note.entityType === 'Opportunity' && note.entityId === selected.id).map(note => <li key={note.id} className="whitespace-pre-wrap wrap-anywhere">{note.body}<span className="block text-[12px] text-ink-soft">{note.author?.fullName}</span></li>)}</ul><form key={`note-${selected.id}`} onSubmit={addNote} className="space-y-3"><label className={label}>New note<textarea name="body" required disabled={saving} className={`${field} min-h-24`} /></label><button disabled={saving} className={`${button} border-secondary bg-secondary text-on-secondary`}>Add note</button></form></div>
+        </div><div className="min-w-0"><NotesDocuments key={String(selected.id) + '-' + selected.status} entityType="Opportunity" entityId={selected.id} canAppend targetEditable={selected.status === 'Open'} targetWon={selected.status === 'Won'} /></div>
       </div></Panel></div>}
     </>}
   </div>

@@ -19,4 +19,6 @@ export type NoteResponse = {
   entityType: string
   entityId: number
   body: string
+  createdAt: string
+  updatedAt: string | null
 }

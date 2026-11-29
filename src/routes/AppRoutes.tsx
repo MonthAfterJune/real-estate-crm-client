@@ -8,6 +8,7 @@ import AgentDashboard from '../pages/agent/Dashboard'
 import AgentListings from '../pages/agent/Listings'
 import AgentPipeline from '../pages/agent/Pipeline'
 import AgentContacts from '../pages/agent/Contacts'
+import Settings from '../pages/agent/Settings'
 import BuyerDashboard from '../pages/buyer/Dashboard'
 import BuyerSavedSearches from '../pages/buyer/SavedSearches'
 import SellerDashboard from '../pages/seller/Dashboard'
@@ -38,6 +39,7 @@ export default function AppRoutes() {
         <Route path="listings" element={<AgentListings />} />
         <Route path="pipeline" element={<AgentPipeline />} />
         <Route path="contacts" element={<AgentContacts />} />
+        <Route path="settings" element={<Settings />} />
       </Route>
     </Route>
     <Route element={<RoleGuard allowedRole="buyer" />}>

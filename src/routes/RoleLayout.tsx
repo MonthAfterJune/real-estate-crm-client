@@ -93,7 +93,7 @@ export default function RoleLayout({ role }: { role: UserRole }) {
   return (
     <AppShell
       navigation={<NavigationItems items={navigation} accent={accent} />}
-      workspaceNavigation={workspaceNavigation && <NavigationItems items={workspaceNavigation} accent={accent} />}
+      workspaceNavigation={workspaceNavigation && <NavigationItems items={workspaceNavigation.map(item => item.label === 'Settings' && account?.role === 'admin' ? { ...item, to: '/agent/settings' } : item)} accent={accent} />}
       user={{ name: account?.fullName ?? 'Meridian user', description: account?.role === 'admin' ? 'Administrator' : account?.role === 'manager' ? 'Manager' : role.charAt(0).toUpperCase() + role.slice(1) }}
       brandSub={brandSub}
       accent={accent}
