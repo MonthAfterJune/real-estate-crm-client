@@ -11,6 +11,7 @@ import { contactName, sellerContactsService } from '../../services/contacts/sell
 import type { ContactResponse } from '../../services/contacts'
 import { isStaffManager } from '../../routes/roles'
 import { workflowError } from './workflowHelpers'
+import { exactDecimalNumber } from '../../utils/exactDecimal'
 
 const field = 'box-border w-full rounded-sm border border-line bg-surface px-3 py-2.5 font-sans text-[13px] text-ink placeholder:text-ink-faint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary'
 const label = 'flex min-w-0 flex-col gap-1.5 text-[13px] text-ink-soft'
@@ -42,6 +43,7 @@ export default function AddPropertyForm({ property, onCancel, onSave }: {
   const [saveError, setSaveError] = useState('')
   const savingRef = useRef(false)
   const retainedSellerId = property?.sellerContactId
+  const retainedAgentId = property?.listingAgentId
 
   useEffect(() => {
     const controller = new AbortController()
@@ -53,16 +55,20 @@ export default function AddPropertyForm({ property, onCancel, onSave }: {
       setAgents(agentRows)
       setSellers(sellerRows)
       setSellerId(current => sellerRows.some(seller => String(seller.id) === current) || (retainedSellerId != null && String(retainedSellerId) === current) ? current : String(sellerRows[0]?.id ?? ''))
-      setAgentId(current => agentRows.some(agent => String(agent.id) === current) ? current : !manager && agentRows.some(agent => agent.id === currentUserId) ? String(currentUserId) : '')
+      setAgentId(current => agentRows.some(agent => String(agent.id) === current) || (retainedAgentId != null && String(retainedAgentId) === current) ? current : !manager && agentRows.some(agent => agent.id === currentUserId) ? String(currentUserId) : '')
     }).catch((error: unknown) => {
       if (!controller.signal.aborted) setLoadError(error instanceof Error ? error.message : 'Unable to load assignments.')
     }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
-  }, [retry, currentUserId, manager, retainedSellerId])
+  }, [retry, currentUserId, manager, retainedSellerId, retainedAgentId])
 
   const selectedSeller = sellers.find(seller => String(seller.id) === sellerId)
   const retainedSeller = !selectedSeller && retainedSellerId != null && sellerId === String(retainedSellerId)
-  const selectedAgent = agents.find(agent => String(agent.id) === agentId)
+  const activeAgent = agents.find(agent => String(agent.id) === agentId)
+  const retainedAgent = !activeAgent && property && agentId === String(property.listingAgentId)
+    ? { id: property.listingAgentId, fullName: property.listingAgent?.fullName ?? `Agent #${property.listingAgentId}` } : null
+  const selectedAgent = activeAgent ?? retainedAgent
+  const exactPrice = price === '' ? null : exactDecimalNumber(price)
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -72,12 +78,16 @@ export default function AddPropertyForm({ property, onCancel, onSave }: {
     const withdrawing = submitter instanceof HTMLButtonElement && submitter.value === 'withdraw'
     if (withdrawing && (!property || !['Draft', 'Available'].includes(status))) return
     const nextStatus = (withdrawing ? 'Withdrawn' : publishing ? 'Available' : status) as PropertyStatus
+    if (price !== '' && exactPrice === null) {
+      setSaveError('This price cannot be sent exactly by this form. No change was saved. Use a price that preserves every entered cent.')
+      return
+    }
     if (nextStatus === 'Available' && !(price !== '' && Number(price) > 0)) { setSaveError('Enter a price greater than zero before publishing.'); return }
     savingRef.current = true
     setSaving(true)
     setSaveError('')
     try {
-      const details = { address: address.trim(), city: city.trim(), propertyType: propertyType.trim(), price: price === '' ? null : Number(price), bedrooms: bedrooms === '' ? null : Number(bedrooms), sellerContactId: Number(sellerId) }
+      const details = { address: address.trim(), city: city.trim(), propertyType: propertyType.trim(), price: exactPrice, bedrooms: bedrooms === '' ? null : Number(bedrooms), sellerContactId: Number(sellerId) }
       const created = property
         ? await propertiesService.update(property.id, { ...details, listingAgentId: selectedAgent.id, status: nextStatus })
         : await propertiesService.create({ ...details, status: 'Draft', ...(manager ? { listingAgentId: selectedAgent.id } : {}) })
@@ -108,8 +118,8 @@ export default function AddPropertyForm({ property, onCancel, onSave }: {
           <div className="grid grid-cols-2 gap-4 max-[480px]:grid-cols-1"><label className={label}>City<input name="city" required maxLength={100} pattern=".*\S.*" value={city} onChange={e => setCity(e.target.value)} className={field} /></label>
             <label className={label}>Property type<input name="propertyType" required maxLength={50} pattern=".*\S.*" value={propertyType} onChange={e => setPropertyType(e.target.value)} placeholder="Condominium, house, lot…" className={field} /></label></div>
           <div className="grid grid-cols-2 gap-4 max-[480px]:grid-cols-1"><label className={label}>Price (₱)<span className="relative block">
-            <input name="price" type="number" inputMode="decimal" min="0" max="9999999999999999" step="0.01" value={price} onChange={e => setPrice(e.target.value)} className={`${field} peer [&:valid:not(:focus)]:text-transparent [&:disabled]:text-transparent`} />
-            {price !== '' && Number.isFinite(Number(price)) && <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-3 right-8 flex items-center text-[13px] text-ink peer-focus:hidden peer-invalid:hidden"><span className="truncate">{money.format(Number(price))}</span></span>}
+            <input name="price" type="number" inputMode="decimal" min="0" max="9999999999999999" step="0.01" value={price} onChange={e => setPrice(e.target.value)} className={`${field} peer ${exactPrice !== null ? '[&:valid:not(:focus)]:text-transparent [&:disabled]:text-transparent' : ''}`} />
+            {exactPrice !== null && <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-3 right-8 flex items-center text-[13px] text-ink peer-focus:hidden peer-invalid:hidden"><span className="truncate">{money.format(exactPrice)}</span></span>}
           </span><span className="text-[11px]">Optional for Draft; positive price required to publish.</span></label>
             <label className={label}>Bedrooms<input name="bedrooms" type="number" min="0" max="2147483647" step="1" value={bedrooms} onChange={e => setBedrooms(e.target.value)} className={field} /><span className="text-[11px]">Optional</span></label></div>
         </div></Panel>
@@ -119,15 +129,15 @@ export default function AddPropertyForm({ property, onCancel, onSave }: {
           {loading && <p role="status" className="text-[13px] text-ink-soft">Loading seller contacts…</p>}
           {!loading && !loadError && sellers.length === 0 && !retainedSeller && <p role="status" className="text-[13px] text-ink-soft">No seller contacts yet. <Link className="text-secondary underline" to="/agent/contacts?new=Seller">Create a seller contact</Link>, then return to add your listing.</p>}
           {manager ? <label className={label}>Listing agent<select name="listingAgentId" required value={agentId} disabled={loading} onChange={e => setAgentId(e.target.value)} className={field}>
-            <option value="">Select an active agent</option>{agents.map(agent => <option key={agent.id} value={agent.id}>{agent.fullName}</option>)}</select></label>
+            <option value="">Select an active agent</option>{property && !agents.some(agent => agent.id === property.listingAgentId) && <option value={property.listingAgentId}>{property.listingAgent?.fullName ?? `Agent #${property.listingAgentId}`} (current owner; unavailable for new assignment)</option>}{agents.map(agent => <option key={agent.id} value={agent.id}>{agent.fullName}</option>)}</select></label>
             : <label className={label}>Listing agent<input readOnly value={user?.fullName ?? ''} className={field} /><span className="text-[11px]">Your account is the listing agent.</span></label>}
-          {!loading && !loadError && agents.length === 0 && <p role="status" className="text-[13px] text-ink-soft">An agent account is needed before a property can be listed.</p>}
+          {!loading && !loadError && agents.length === 0 && <p role="status" className="text-[13px] text-ink-soft">{retainedAgent ? 'The current owner is retained. No active agents are available for reassignment.' : 'An agent account is needed before a property can be listed.'}</p>}
           <p className="text-[13px] text-ink-soft">Status: <strong>{status}</strong></p>
           <button type="button" disabled={loading} onClick={() => { setLoading(true); setLoadError(''); setRetry(value => value + 1) }} className="cursor-pointer border-0 bg-transparent p-0 font-sans text-[13px] text-secondary underline disabled:opacity-50">Reload sellers and agents</button>
         </div></Panel>
       </div>
       <Panel title="Preview"><dl className="space-y-3 p-5 text-[13px]">{[
-        ['Address', address.trim() || '—'], ['City', city.trim() || '—'], ['Property type', propertyType.trim() || '—'], ['Price', price ? money.format(Number(price)) : 'Not set'], ['Bedrooms', bedrooms || 'Not set'],
+        ['Address', address.trim() || '—'], ['City', city.trim() || '—'], ['Property type', propertyType.trim() || '—'], ['Price', price === '' ? 'Not set' : exactPrice !== null ? money.format(exactPrice) : `${price} (cannot be sent exactly)`], ['Bedrooms', bedrooms || 'Not set'],
         ['Seller', selectedSeller ? contactName(selectedSeller) : retainedSeller ? `Contact #${sellerId}` : '—'], ['Agent', selectedAgent?.fullName || '—'], ['Status', status],
       ].map(([title, value]) => <div key={title} className="border-b border-line-soft pb-3"><dt className="text-ink-soft">{title}</dt><dd className="mt-1 wrap-anywhere font-medium text-ink">{value}</dd></div>)}</dl></Panel>
     </fieldset>

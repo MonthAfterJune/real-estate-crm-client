@@ -11,24 +11,13 @@ import { isStaffManager } from '../../routes/roles'
 import { workflowError } from './workflowHelpers'
 import ActivityWorkspace from './ActivityWorkspace'
 import NotesDocuments from './NotesDocuments'
+import { exactDecimalNumber } from '../../utils/exactDecimal'
 
 const field = 'w-full rounded-sm border border-line bg-surface px-3 py-2.5 text-[13px] text-ink focus-visible:outline-2 focus-visible:outline-secondary'
 const label = 'flex min-w-0 flex-col gap-1.5 text-[13px] text-ink-soft'
 const button = 'cursor-pointer rounded-sm border px-4 py-2 text-[13px] font-semibold disabled:cursor-not-allowed disabled:opacity-50'
 const money = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' })
 const lostReasons = ['Price', 'Bought elsewhere', 'Financing', 'Changed mind', 'Property sold', 'No response', 'Other']
-
-// Compare mathematical decimal values before sending JSON's number representation.
-// This keeps a large entered price from silently losing cents in Number conversion.
-function decimalKey(value: string): string | null {
-  const match = value.trim().match(/^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i)
-  if (!match || !(match[2] || match[3])) return null
-  const digits = `${match[2]}${match[3] ?? ''}`.replace(/^0+/, '')
-  if (!digits) return '0'
-  const coefficient = digits.replace(/0+$/, '')
-  const exponent = Number(match[4] ?? 0) - (match[3]?.length ?? 0) + digits.length - coefficient.length
-  return Number.isSafeInteger(exponent) ? `${match[1] === '-' ? '-' : ''}${coefficient}e${exponent}` : null
-}
 
 export default function AgentPipeline() {
   const { user } = useAuth()
@@ -122,8 +111,13 @@ export default function AgentPipeline() {
     event.preventDefault()
     if (!buyer || !eligibleProperties.some(property => String(property.id) === propertyId)) return
     const data = new FormData(event.currentTarget), amount = String(data.get('offerAmount')).trim()
+    const offerAmount = amount === '' ? null : exactDecimalNumber(amount)
+    if (amount !== '' && offerAmount === null) {
+      setError('This offer amount cannot be sent exactly by this form. No change was saved. Use an amount that preserves every entered cent.')
+      return
+    }
     void mutate(async () => {
-      const row = await opportunitiesService.create({ buyerContactId: buyer.id, propertyId: Number(propertyId), offerAmount: amount === '' ? null : Number(amount), ...(manager ? { agentId: Number(agentId) } : {}) })
+      const row = await opportunitiesService.create({ buyerContactId: buyer.id, propertyId: Number(propertyId), offerAmount, ...(manager ? { agentId: Number(agentId) } : {}) })
       setDeals(current => [row, ...current]); setCreating(false); setSelectedId(row.id)
     })
   }
@@ -139,8 +133,13 @@ export default function AgentPipeline() {
     event.preventDefault()
     if (!selected) return
     const amount = String(new FormData(event.currentTarget).get('offerAmount')).trim()
+    const offerAmount = amount === '' ? null : exactDecimalNumber(amount)
+    if (amount !== '' && offerAmount === null) {
+      setError('This offer amount cannot be sent exactly by this form. No change was saved. Use an amount that preserves every entered cent.')
+      return
+    }
     void mutate(async () => {
-      await saveOpportunity(selected, selected.stageId, amount === '' ? null : Number(amount))
+      await saveOpportunity(selected, selected.stageId, offerAmount)
       setEditingOffer(null)
     })
   }
@@ -150,15 +149,15 @@ export default function AgentPipeline() {
     if (!selected || outcomeForm?.id !== selected.id) return
     const data = new FormData(event.currentTarget), kind = outcomeForm.kind
     const enteredPrice = String(data.get('finalPrice') ?? '').trim()
-    const finalPrice = Number(enteredPrice)
-    if (kind === 'won' && (!Number.isFinite(finalPrice) || decimalKey(enteredPrice) !== decimalKey(JSON.stringify(finalPrice)))) {
+    const finalPrice = exactDecimalNumber(enteredPrice)
+    if (kind === 'won' && finalPrice === null) {
       setFinalPriceError('This final price cannot be sent exactly by this form. No change was saved. Use a price that preserves every entered cent.')
       return
     }
     setFinalPriceError('')
     void mutate(async () => {
       const row = kind === 'won'
-        ? await opportunitiesService.won(selected.id, { finalPrice })
+        ? await opportunitiesService.won(selected.id, { finalPrice: finalPrice! })
         : await opportunitiesService.lost(selected.id, { lostReason: String(data.get('lostReason')) })
       setDeals(current => current.map(existing => existing.id === row.id ? row : existing))
       setOutcomeForm(null); setViewingPrompt(null); setEditingOffer(null); setEditingRate(null)
