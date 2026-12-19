@@ -22,7 +22,7 @@ falling back to `index.html`.
 - ASP.NET Core Identity manages passwords and protected HttpOnly session cookies.
 - `AuthProvider` restores the account using `/api/auth/me`; no hardcoded role remains.
 - The API client includes cookies and CSRF proof for write requests.
-- Registration supports agent, buyer and seller; login opens the account's workspace.
+- Public registration temporarily permits Agent only. Buyer/Seller choices are disabled, and the API rejects those registration roles. Existing accounts can still log in to their current workspace. See the [registration amendment](../docs/business/amendments/2026-12-15-temporary-public-signup.md).
 - Logout is available in the desktop/mobile app shell.
 - Password recovery is not implemented; the login page explains this.
 
